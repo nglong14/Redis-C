@@ -1,5 +1,7 @@
 #include "../include/RedisServer.h"
 #include <iostream>
+#include <thread>
+#include <chrono>
 
 using namespace std;
 
@@ -9,5 +11,15 @@ int main(int argc, char *argv[]){
 
     RedisServer server(port);
 
+    //  Background persistance: dump the database every 300 seconds (save to disk)
+    thread persistanceThread([](){
+        while (true){
+            this_thread::sleep_for(chrono::seconds(300));
+            //  Dump the databse
+        }
+    });
+    persistanceThread.detach(); //  Detach for concurrency
+
+    server.run();
     return 0;
 }

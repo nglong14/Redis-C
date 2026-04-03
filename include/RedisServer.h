@@ -17,5 +17,5 @@ class RedisServer{
         int port;
         int server_socket;
         atomic<bool> running;   // Thread-safe checking
-}
+};
 #endif
