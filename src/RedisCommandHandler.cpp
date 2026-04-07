@@ -1,19 +1,17 @@
-#include "../include/RedisCommandHandler.h"
+#include "RedisCommandHandler.h"
 
 #include <vector>
 #include <sstream>
 #include <algorithm>
-#include <exception>
-#include <iostream> // debug
 
-// RESP parser:
-// *2\r\n$4\r\n\PING\r\n$4\r\nTEST\r\n
-// *2 -> array has 2 elements
-// $4 -> next string has 4 characters
-// PING
-// TEST
+// RESP wire format example:
+// *2\r\n$4\r\nPING\r\n$4\r\nTEST\r\n
+//   *2   → array of 2 elements
+//   $4   → next bulk string is 4 bytes
+//   PING
+//   TEST
 
-std::vector<std::string> parseRespCommand(const std::string &input) {
+static std::vector<std::string> parseRespCommand(const std::string& input) {
     std::vector<std::string> tokens;
     if (input.empty()) return tokens;
 
@@ -26,10 +24,7 @@ std::vector<std::string> parseRespCommand(const std::string &input) {
         return tokens;
     }
 
-    size_t pos = 0;
-    // Expect '*' followed by number of elements
-    if (input[pos] != '*') return tokens;
-    pos++; // skip '*'
+    size_t pos = 1; // skip '*'
 
     // crlf = Carriage Return (\r), Line Feed (\n)
     size_t crlf = input.find("\r\n", pos);
@@ -39,7 +34,7 @@ std::vector<std::string> parseRespCommand(const std::string &input) {
     pos = crlf + 2;
 
     for (int i = 0; i < numElements; i++) {
-        if (pos >= input.size() || input[pos] != '$') break; // format error
+        if (pos >= input.size() || input[pos] != '$') break;
         pos++; // skip '$'
 
         crlf = input.find("\r\n", pos);
@@ -48,23 +43,53 @@ std::vector<std::string> parseRespCommand(const std::string &input) {
         pos = crlf + 2;
 
         if (pos + len > input.size()) break;
-        std::string token = input.substr(pos, len);
-        tokens.push_back(token);
-        pos += len + 2; // skip token and CRLF
+        tokens.push_back(input.substr(pos, len));
+        pos += len + 2; // skip token + \r\n
     }
     return tokens;
 }
 
-RedisCommandHandler::RedisCommandHandler(){}
+static std::string respSimpleString(const std::string& s) {
+    return "+" + s + "\r\n";
+}
 
-string RedisCommandHandler::processCommand(const string& commandLine){
-    //  Use RESP parser
+static std::string respBulkString(const std::string& s) {
+    return "$" + std::to_string(s.size()) + "\r\n" + s + "\r\n";
+}
+
+static std::string respError(const std::string& msg) {
+    return "-ERR " + msg + "\r\n";
+}
+
+static std::string respNullBulk() {
+    return "$-1\r\n";
+}
+
+RedisCommandHandler::RedisCommandHandler() {}
+
+std::string RedisCommandHandler::processCommand(const std::string& commandLine) {
     auto tokens = parseRespCommand(commandLine);
-    if (tokens.empty()) return "-Error: Empty command \r\n";
+    if (tokens.empty()) return respError("empty command");
 
-    string cmd = tokens[0];
-    transform(cmd.begin(), cmd.end(), cmd.begin(), ::toupper);
-    ostringstream response;
+    std::string cmd = tokens[0];
+    std::transform(cmd.begin(), cmd.end(), cmd.begin(), ::toupper);
 
-    return response.str();
+    if (cmd == "PING") {
+        if (tokens.size() >= 2)
+            return respBulkString(tokens[1]);
+        return respSimpleString("PONG");
+    }
+
+    if (cmd == "ECHO") {
+        if (tokens.size() < 2)
+            return respError("wrong number of arguments for 'echo' command");
+        return respBulkString(tokens[1]);
+    }
+
+    // redis-cli sends COMMAND DOCS on connect — reply with an empty array
+    if (cmd == "COMMAND") {
+        return "*0\r\n";
+    }
+
+    return respError("unknown command '" + tokens[0] + "'");
 }

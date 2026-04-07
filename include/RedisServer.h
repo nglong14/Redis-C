@@ -2,20 +2,22 @@
 #ifndef REDIS_SERVER_H
 #define REDIS_SERVER_H
 
-#include <string>
+#include "RedisCommandHandler.h"
 #include <atomic>
 
-using namespace std;
+class RedisServer {
+public:
+    RedisServer(int port);
+    void run();
+    void shutdown();
 
-class RedisServer{
-    public:
-        RedisServer(int port);
-        void run();
-        void shutdown();
+private:
+    void handleClient(int client_fd);
 
-    private:
-        int port;
-        int server_socket;
-        atomic<bool> running;   // Thread-safe checking
+    int port;
+    int server_socket;
+    std::atomic<bool> running;
+    RedisCommandHandler handler;
 };
+
 #endif
